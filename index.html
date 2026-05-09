@@ -1,0 +1,452 @@
+# index.html
+
+```html
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BarOps - Inventario Inteligente</title>
+
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{
+font-family:Arial,sans-serif;
+background:#f5f5f5;
+color:#222;
+}
+
+header{
+background:#111;
+color:#fff;
+padding:15px 20px;
+display:flex;
+justify-content:space-between;
+align-items:center;
+}
+
+header h1{
+font-size:20px;
+}
+
+.container{
+padding:20px;
+max-width:1200px;
+margin:auto;
+}
+
+.card{
+background:#fff;
+padding:20px;
+border-radius:12px;
+margin-bottom:20px;
+box-shadow:0 2px 8px rgba(0,0,0,.06);
+}
+
+h2{
+margin-bottom:15px;
+font-size:18px;
+}
+
+.metrics{
+display:grid;
+grid-template-columns:repeat(auto-fit,minmax(180px,1fr));
+gap:15px;
+margin-bottom:20px;
+}
+
+.metric{
+background:#fff;
+padding:20px;
+border-radius:12px;
+box-shadow:0 2px 8px rgba(0,0,0,.06);
+}
+
+.metric small{
+color:#666;
+}
+
+.metric h3{
+font-size:28px;
+margin-top:8px;
+}
+
+input,select,button{
+padding:12px;
+border-radius:8px;
+border:1px solid #ccc;
+width:100%;
+margin-top:8px;
+}
+
+button{
+background:#111;
+color:#fff;
+cursor:pointer;
+border:none;
+font-weight:bold;
+}
+
+button:hover{
+opacity:.9;
+}
+
+table{
+width:100%;
+border-collapse:collapse;
+}
+
+th,td{
+padding:12px;
+border-bottom:1px solid #eee;
+text-align:left;
+font-size:14px;
+}
+
+.badge{
+padding:6px 10px;
+border-radius:999px;
+font-size:12px;
+font-weight:bold;
+}
+
+.ok{
+background:#e8f5e9;
+color:#2e7d32;
+}
+
+.low{
+background:#fff3e0;
+color:#e65100;
+}
+
+.danger{
+background:#ffebee;
+color:#c62828;
+}
+
+.grid{
+display:grid;
+grid-template-columns:1fr 1fr;
+gap:20px;
+}
+
+@media(max-width:768px){
+.grid{
+grid-template-columns:1fr;
+}
+}
+</style>
+</head>
+<body>
+
+<header>
+<h1>🍹 BarOps</h1>
+<div id="sync">Conectando...</div>
+</header>
+
+<div class="container">
+
+<div class="metrics">
+<div class="metric">
+<small>Productos</small>
+<h3 id="m-total">0</h3>
+</div>
+
+<div class="metric">
+<small>Stock Bajo</small>
+<h3 id="m-low">0</h3>
+</div>
+
+<div class="metric">
+<small>Valor Inventario</small>
+<h3 id="m-value">$0</h3>
+</div>
+</div>
+
+<div class="grid">
+
+<div>
+<div class="card">
+<h2>Agregar Producto</h2>
+
+<input type="text" id="nombre" placeholder="Nombre producto">
+
+<select id="categoria">
+<option>Licores</option>
+<option>Cervezas</option>
+<option>Gaseosas</option>
+<option>Snacks</option>
+<option>Otro</option>
+</select>
+
+<input type="number" id="stock" placeholder="Cantidad inicial">
+<input type="number" id="min" placeholder="Stock mínimo">
+<input type="number" id="precio" placeholder="Precio costo">
+
+<button onclick="agregarProducto()">Agregar</button>
+</div>
+
+<div class="card">
+<h2>Movimiento Inventario</h2>
+
+<select id="movProducto"></select>
+
+<select id="movTipo">
+<option value="entrada">Entrada</option>
+<option value="salida">Salida</option>
+</select>
+
+<input type="number" id="movCantidad" placeholder="Cantidad">
+
+<button onclick="registrarMovimiento()">Registrar</button>
+</div>
+</div>
+
+<div>
+<div class="card">
+<h2>Inventario</h2>
+
+<div style="overflow-x:auto">
+<table>
+<thead>
+<tr>
+<th>Producto</th>
+<th>Categoría</th>
+<th>Stock</th>
+<th>Mínimo</th>
+<th>Precio</th>
+<th>Estado</th>
+</tr>
+</thead>
+<tbody id="tabla"></tbody>
+</table>
+</div>
+</div>
+</div>
+
+</div>
+
+<div class="card">
+<h2>Historial</h2>
+<div id="historial"></div>
+</div>
+
+</div>
+
+<script type="module">
+
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
+
+import {
+getFirestore,
+collection,
+addDoc,
+onSnapshot,
+serverTimestamp,
+query,
+orderBy,
+limit,
+updateDoc,
+doc
+} from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
+
+const firebaseConfig = {
+  apiKey: "AIzaSyAQbMYf_wGMd5yNB1M9uddmX3fmQAqDt3A",
+  authDomain: "mrag-85422.firebaseapp.com",
+  projectId: "mrag-85422",
+  storageBucket: "mrag-85422.firebasestorage.app",
+  messagingSenderId: "729485492437",
+  appId: "1:729485492437:web:0a3e6cce1741baf384225c",
+  measurementId: "G-GJHX46C47Y"
+};
+
+const app = initializeApp(firebaseConfig);
+const db = getFirestore(app);
+
+let inventario = [];
+
+function actualizarMetricas(){
+
+const total = inventario.length;
+const low = inventario.filter(p => p.stock <= p.min).length;
+const value = inventario.reduce((a,b)=>a+(b.stock*b.precio),0);
+
+
+document.getElementById('m-total').textContent = total;
+document.getElementById('m-low').textContent = low;
+document.getElementById('m-value').textContent = '$'+value.toLocaleString('es-CO');
+}
+
+function renderTabla(){
+
+const tabla = document.getElementById('tabla');
+
+if(!inventario.length){
+tabla.innerHTML = '<tr><td colspan="6">Sin productos</td></tr>';
+return;
+}
+
+
+tabla.innerHTML = inventario.map(p=>{
+
+let estado = '<span class="badge ok">OK</span>';
+
+if(p.stock <= p.min){
+estado = '<span class="badge low">Bajo</span>';
+}
+
+if(p.stock <= 0){
+estado = '<span class="badge danger">Agotado</span>';
+}
+
+return `
+<tr>
+<td>${p.nombre}</td>
+<td>${p.categoria}</td>
+<td>${p.stock}</td>
+<td>${p.min}</td>
+<td>$${Number(p.precio).toLocaleString('es-CO')}</td>
+<td>${estado}</td>
+</tr>
+`;
+
+}).join('');
+}
+
+function renderSelect(){
+
+const select = document.getElementById('movProducto');
+
+select.innerHTML = inventario.map(p=>`
+<option value="${p.id}">${p.nombre} (${p.stock})</option>
+`).join('');
+}
+
+function renderHistorial(data){
+
+const historial = document.getElementById('historial');
+
+if(!data.length){
+historial.innerHTML = 'Sin movimientos';
+return;
+}
+
+historial.innerHTML = data.map(h=>{
+
+const fecha = h.fecha?.toDate?.().toLocaleString('es-CO') || '-';
+
+return `
+<div style="padding:10px;border-bottom:1px solid #eee">
+<b>${h.nombre}</b> - ${h.tipo} - ${h.qty}
+<div style="font-size:12px;color:#777">${fecha}</div>
+</div>
+`;
+
+}).join('');
+}
+
+window.agregarProducto = async ()=>{
+
+const nombre = document.getElementById('nombre').value;
+const categoria = document.getElementById('categoria').value;
+const stock = parseInt(document.getElementById('stock').value || 0);
+const min = parseInt(document.getElementById('min').value || 0);
+const precio = parseFloat(document.getElementById('precio').value || 0);
+
+if(!nombre){
+alert('Escribe nombre');
+return;
+}
+
+await addDoc(collection(db,'inventario'),{
+nombre,
+categoria,
+stock,
+min,
+precio
+});
+
+await addDoc(collection(db,'historial'),{
+tipo:'entrada',
+nombre,
+qty:stock,
+fecha:serverTimestamp()
+});
+
+
+document.getElementById('nombre').value='';
+document.getElementById('stock').value='';
+document.getElementById('min').value='';
+document.getElementById('precio').value='';
+};
+
+window.registrarMovimiento = async ()=>{
+
+const id = document.getElementById('movProducto').value;
+const tipo = document.getElementById('movTipo').value;
+const cantidad = parseInt(document.getElementById('movCantidad').value || 0);
+
+const producto = inventario.find(p=>p.id===id);
+
+if(!producto){
+alert('Producto no encontrado');
+return;
+}
+
+const nuevoStock = tipo === 'entrada'
+? producto.stock + cantidad
+: producto.stock - cantidad;
+
+await updateDoc(doc(db,'inventario',id),{
+stock:nuevoStock
+});
+
+await addDoc(collection(db,'historial'),{
+tipo,
+nombre:producto.nombre,
+qty:cantidad,
+fecha:serverTimestamp()
+});
+};
+
+onSnapshot(collection(db,'inventario'),(snapshot)=>{
+
+inventario = snapshot.docs.map(doc=>(
+{
+id:doc.id,
+...doc.data()
+}
+));
+
+actualizarMetricas();
+renderTabla();
+renderSelect();
+
+document.getElementById('sync').textContent='Sincronizado';
+
+});
+
+const q = query(
+collection(db,'historial'),
+orderBy('fecha','desc'),
+limit(20)
+);
+
+onSnapshot(q,(snapshot)=>{
+
+const data = snapshot.docs.map(doc=>(
+{
+id:doc.id,
+...doc.data()
+}
+));
+
+renderHistorial(data);
+
+});
+
+</script>
+
+</body>
+</html>
